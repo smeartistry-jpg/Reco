@@ -1,0 +1,21 @@
+{
+  "name": "@reco/domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lifecycles and legal transitions for the technician job marketplace",
+  "exports": {
+    ".": "./src/index.ts",
+    "./engine": "./src/engine/index.ts",
+    "./feedback": "./src/feedback/index.ts",
+    "./sim": "./src/sim/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "@types/node": "^22.10.2"
+  }
+}
