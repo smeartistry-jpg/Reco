@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "start": "node src/index.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@reco/domain": "workspace:*"
+    "@reco/domain": "workspace:*",
+    "@reco/db": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
