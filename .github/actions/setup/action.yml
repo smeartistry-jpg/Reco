@@ -1,0 +1,35 @@
+# Shared setup for every CI job: the right Node, the right pnpm, and dependencies
+# installed exactly as the lockfile says. Kept in one place so the four jobs can't drift.
+name: Set up Node and pnpm
+description: Install the Node floor from package.json engines, pnpm from packageManager, then dependencies.
+
+runs:
+  using: composite
+  steps:
+    # package.json engines says ">=22.18.0". That is a floor, and setup-node would resolve it
+    # to the newest Node. We test the floor itself: the oldest version we promise to support.
+    # Reading it from package.json keeps the Node version written in exactly one place.
+    - name: Read the Node floor from package.json engines
+      id: node
+      shell: bash
+      run: |
+        range=$(jq -r '.engines.node' package.json)
+        if [[ ! "$range" =~ ^\>=([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+          echo "::error file=package.json::engines.node must look like '>=X.Y.Z', got '$range'"
+          exit 1
+        fi
+        echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+    # Reads the pnpm version from the packageManager field in package.json.
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ steps.node.outputs.version }}
+        cache: pnpm
+
+    # --frozen-lockfile fails instead of quietly updating pnpm-lock.yaml, so CI installs
+    # exactly the versions that were reviewed in the PR.
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
