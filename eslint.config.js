@@ -29,6 +29,35 @@ const domainBoundary = {
   },
 };
 
+/**
+ * A forgotten `.only` silently turns off every other test, and `.skip` / `.todo` hide a test
+ * while the suite stays green. Both are lint errors in test files, so CI fails on them.
+ * Covers node:test's `test.only(...)`, `describe.skip(...)`, `t.test.only(...)`,
+ * `test('x', { skip: true }, ...)` and `t.skip()` / `t.todo()` inside a test.
+ */
+const TEST_FN = '/^(test|it|describe|suite)$/';
+const BANNED = '/^(only|skip|todo)$/';
+const noFocusedOrSkippedTests = {
+  files: ['**/test/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+  rules: {
+    'no-restricted-syntax': [
+      'error',
+      {
+        selector: `MemberExpression[property.name=${BANNED}]:matches([object.name=${TEST_FN}], [object.property.name=${TEST_FN}])`,
+        message: 'Remove .only/.skip/.todo: CI must run every test (RECO-M0-02).',
+      },
+      {
+        selector: `CallExpression:matches([callee.name=${TEST_FN}], [callee.property.name=${TEST_FN}]) > ObjectExpression > Property[key.name=${BANNED}]`,
+        message: 'Remove the only/skip/todo option: CI must run every test (RECO-M0-02).',
+      },
+      {
+        selector: `CallExpression[callee.object.name=/^(t|ctx|context)$/][callee.property.name=/^(skip|todo)$/]`,
+        message: 'Remove t.skip()/t.todo(): CI must run every test (RECO-M0-02).',
+      },
+    ],
+  },
+};
+
 export default tseslint.config(
   {
     ignores: ['**/node_modules/**', '**/.next/**', '**/.expo/**', '**/dist/**', '**/next-env.d.ts'],
@@ -41,4 +70,5 @@ export default tseslint.config(
     },
   },
   domainBoundary,
+  noFocusedOrSkippedTests,
 );

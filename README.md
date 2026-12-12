@@ -29,8 +29,20 @@ pnpm install
 ```sh
 pnpm test        # 74 domain tests + repo boundary tests
 pnpm typecheck   # every workspace
-pnpm lint        # includes the rule that keeps packages/domain pure
+pnpm lint        # keeps packages/domain pure and bans .only/.skip/.todo in tests
+pnpm test:integration   # needs DATABASE_URL pointing at Postgres 16 + PostGIS
 ```
+
+For integration tests locally (RECO-M0-03 replaces this with docker compose):
+
+```sh
+docker run -d --name reco-pg -p 5432:5432 -e POSTGRES_USER=reco -e POSTGRES_PASSWORD=reco_ci_only -e POSTGRES_DB=reco_test postgis/postgis:16-3.7
+DATABASE_URL=postgres://reco:reco_ci_only@localhost:5432/reco_test pnpm test:integration
+```
+
+## Continuous integration
+
+Every PR and every push to `main` runs four GitHub Actions jobs (`.github/workflows/ci.yml`): **Lint**, **Typecheck**, **Unit tests** and **Integration tests** (against a throwaway Postgres 16 + PostGIS). CI uses the Node floor from `engines` (22.18.0) and the pnpm version from `packageManager`. `main` is protected: a PR can merge only when all four are green.
 
 ## Running each app locally
 
