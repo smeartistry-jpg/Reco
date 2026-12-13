@@ -8,7 +8,7 @@ export default function HomePage() {
       <h1>Reco business dashboard</h1>
       <p>Domain core linked: {JOB_STATES.length} job states.</p>
       <p>
-        <Link href="/ops">Ops console</Link>
+        <Link href="/login">Sign in</Link> · <Link href="/ops">Ops console</Link>
       </p>
     </main>
   );

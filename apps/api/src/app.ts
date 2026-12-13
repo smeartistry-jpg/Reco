@@ -3,18 +3,20 @@
 
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import swagger from '@fastify/swagger';
+import cookie from '@fastify/cookie';
+import { registerAuth, type AuthOptions } from './auth/routes.ts';
 import { loggerOptions, requestIdFrom, type LogStream } from './logging.ts';
 import { errorHandler, problemSchema, sendProblem, plainProblem } from './problems.ts';
 
-/** Who may call a route. Only 'public' exists until login lands (RECO-M0-05). */
-export type AuthPolicy = 'public';
+/** Who may call a route. Role and ownership policies arrive with RECO-M0-06. */
+export type AuthPolicy = 'public' | 'authenticated';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
     auth?: AuthPolicy;
   }
   interface FastifyRequest {
-    /** Set by authentication (RECO-M0-05); null for anonymous requests. */
+    /** Set by the authentication hook (auth/routes.ts); null for anonymous requests. */
     userId: string | null;
   }
 }
@@ -30,6 +32,8 @@ export interface AppOptions {
   logStream?: LogStream;
   /** /readyz reports 503 if the database hasn't answered within this time. */
   readyTimeoutMs?: number;
+  /** Login. Without it, no /auth routes exist and every caller is anonymous. */
+  auth?: AuthOptions;
 }
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
@@ -45,6 +49,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   app.decorateRequest('userId', null);
+  app.decorateRequest('sessionId', null);
+  app.decorateRequest('userRole', null);
 
   // AGENTS.md: a route without an authorization policy fails at startup.
   app.addHook('onRoute', (route) => {
@@ -70,12 +76,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     );
   });
 
+  // Runs after the authentication hook (auth/routes.ts) has had its chance to set userId.
+  app.addHook('preHandler', async (request, reply) => {
+    if (request.routeOptions.config.auth === 'authenticated' && !request.userId) {
+      return sendProblem(request, reply, plainProblem(401, 'Sign in first.'));
+    }
+  });
+
   app.setErrorHandler(errorHandler);
   app.setNotFoundHandler((request, reply) => sendProblem(request, reply, plainProblem(404)));
 
   await app.register(swagger, {
     openapi: { info: { title: 'Reco API', version: '0.1.0' } },
   });
+
+  await app.register(cookie);
+  if (opts.auth) await registerAuth(app, opts.auth);
 
   app.get('/openapi.json', { config: { auth: 'public' }, schema: { hide: true } }, async () => app.swagger());
 
