@@ -6,11 +6,14 @@
   "scripts": {
     "start": "node src/index.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "test:integration": "node --test test/integration/*.test.ts"
   },
   "dependencies": {
+    "@fastify/swagger": "^9.10.0",
+    "@reco/db": "workspace:*",
     "@reco/domain": "workspace:*",
-    "@reco/db": "workspace:*"
+    "fastify": "^5.12.9"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
