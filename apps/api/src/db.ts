@@ -1,4 +1,4 @@
-// The API's database connection. Fastify (RECO-M0-04) calls openDb() at startup and
+// The API's database connection. index.ts calls openDb() at startup and
 // closeOnSignals() so a deploy or Ctrl-C finishes running queries before the process exits.
 import { closePool, createPool, type PoolOptions } from '@reco/db';
 

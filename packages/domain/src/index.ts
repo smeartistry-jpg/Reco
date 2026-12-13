@@ -8,3 +8,4 @@ export * from './lifecycles/money.ts';
 export * from './lifecycles/dispute.ts';
 export * from './lifecycles/supply.ts';
 export * from './workflow.ts';
+export * from './errors.ts';
