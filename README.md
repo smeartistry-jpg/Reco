@@ -8,42 +8,152 @@ Reco is a B2B technician marketplace: businesses post Jobs, the engine recommend
 | --- | --- |
 | `packages/domain` (`@reco/domain`) | Pure domain core: state machines, the `Marketplace` workflow, recommendation engine, feedback loop and simulator. No runtime dependencies, imports nothing outside itself. See [its README](packages/domain/README.md). |
 | `packages/db` (`@reco/db`) | Postgres access: Drizzle schema, SQL migrations (`packages/db/migrations`), the connection pool, the money lint and the integration-test harness. |
-| `apps/api` | HTTP API (placeholder; Fastify arrives in RECO-M0-04). |
+| `apps/api` | Fastify HTTP API: health checks, OpenAPI, one-time-code login. |
 | `apps/worker` | Background worker (placeholder; pg-boss and the outbox arrive in RECO-M0-08). |
 | `apps/web` | Next.js business dashboard (`/`) and ops console (`/ops`). |
 | `apps/mobile` | Expo technician app. |
 
 `@reco/domain` ships TypeScript source. Node runs it directly (type stripping), Next compiles it through `transpilePackages`, and Expo's Metro bundles it like app code. Entry points: `@reco/domain` (machines, lifecycles, `Marketplace`), `@reco/domain/engine`, `@reco/domain/feedback`, `@reco/domain/sim`.
 
-## Prerequisites
+## Run it on your computer
 
-- **Node 22.18 or newer.** This is pinned once, in the root `package.json` `engines` field, and `.npmrc` makes pnpm refuse an older Node.
-- **pnpm 10** (`corepack enable` picks up the version in `packageManager`).
-- For the technician app: the Expo Go app on a phone, or an Android emulator / iOS simulator.
+These steps take you from a fresh clone to signing in. Each command runs from the repo's root folder (the one with `package.json` in it). On Windows use **PowerShell**; where a command differs, the Windows version is given too.
+
+### 1. Install the tools (once)
+
+- **Node 22.18 or newer** (Node 22 or 24 LTS from [nodejs.org](https://nodejs.org)). The floor is pinned in the root `package.json` `engines` field, and `.npmrc` makes pnpm refuse an older Node. Check with `node -v`.
+- **pnpm 10.** Run `corepack enable` once (on Windows, in a PowerShell opened with "Run as administrator"); it then uses the exact version in `packageManager`. If `corepack` is missing, `npm install -g pnpm@10` works too. Check with `pnpm -v`.
+- **Docker Desktop**, for the database. On Windows it needs WSL 2, which its installer offers to set up. Open Docker Desktop and wait until it says it is running before step 3.
+- Optional, for the technician app: the Expo Go app on a phone, or an Android emulator / iOS simulator.
+
+You do **not** need to install Postgres or `psql`: the database and its command-line client both run inside Docker.
+
+### 2. Install the packages
 
 ```sh
 pnpm install
 ```
 
-## Checks
+A boxed warning about "Ignored build scripts: esbuild" is expected and safe to ignore.
+
+### 3. Create your `.env` file
+
+The API, the migrations and the web app read their settings from a `.env` file in the root folder. Git ignores it, so it never gets committed. Start from the example, whose values already match the local database:
 
 ```sh
-pnpm test        # 74 domain tests + repo boundary tests
-pnpm typecheck   # every workspace
-pnpm lint        # keeps packages/domain pure and bans .only/.skip/.todo in tests
-pnpm test:integration   # needs DATABASE_URL pointing at Postgres 16 + PostGIS
+cp .env.example .env               # macOS / Linux
+Copy-Item .env.example .env        # Windows PowerShell
 ```
 
-## Database
-
-Local Postgres 16 + PostGIS runs in Docker (the same image CI uses):
+### 4. Start the database
 
 ```sh
-docker compose up -d          # start Postgres (data survives restarts; `docker compose down -v` wipes it)
-cp .env.example .env          # DATABASE_URL and pool settings for local work
-pnpm db:migrate               # apply every pending migration
+docker compose up -d --wait
+```
+
+This starts Postgres 16 with PostGIS (the same image CI uses) on port 5432, with user `reco`, password `reco_local_only` and database `reco`. Your data survives restarts. `docker compose down` stops it; `docker compose down -v` stops it **and wipes the data**.
+
+### 5. Create the tables
+
+```sh
+pnpm db:migrate
+```
+
+It should end with `"msg":"migrations applied"`. Run it again whenever you pull new code; if nothing is new it does nothing.
+
+### 6. Run the checks CI runs
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+```
+
+The fourth CI check, the integration tests, needs the database's address in the terminal itself (it doesn't read `.env`):
+
+```sh
+# macOS / Linux
 DATABASE_URL=postgres://reco:reco_local_only@localhost:5432/reco pnpm test:integration
+
+# Windows PowerShell (two lines; the first lasts until you close that window)
+$env:DATABASE_URL = "postgres://reco:reco_local_only@localhost:5432/reco"
+pnpm test:integration
 ```
+
+Every test should pass, with `# fail 0` at the end of each block. These are the same four checks that must be green before a PR can merge.
+
+### 7. Start the API
+
+```sh
+pnpm --filter @reco/api start
+```
+
+Leave this terminal open: it is the API, and its log is where login codes appear. Stop it with Ctrl+C. In a browser, check:
+
+- http://localhost:3000/healthz shows `{"status":"ok"}` (the API is up)
+- http://localhost:3000/readyz shows `{"status":"ready"}` (and it can reach the database)
+- http://localhost:3000/openapi.json lists every route
+
+### 8. Start the business dashboard
+
+In a **second** terminal:
+
+```sh
+pnpm --filter @reco/web dev
+```
+
+It serves http://localhost:3001 and forwards anything under `/api/` to the API on port 3000.
+
+### 9. Sign in
+
+There is no sign-up yet, so first add yourself as a user. In a **third** terminal:
+
+```sh
+docker compose exec postgres psql -U reco -d reco -c "insert into users (role, email) values ('business', 'you@example.com')"
+```
+
+It prints `INSERT 0 1`. Then:
+
+1. Open http://localhost:3001/login, enter `you@example.com` and press **Send code**.
+2. Look in the API's terminal (step 7) for a line like `[dev otp] email to you@example.com: 123456`. No email or SMS is sent yet; this line is the code.
+3. Enter the 6 digits and press **Sign in**. You land on the dashboard.
+4. To confirm, open http://localhost:3001/api/auth/me. It shows your user id and `"role":"business"`. Before signing in it says `Sign in first.`
+
+Use Chrome, Edge or Firefox for this; the sign-in cookie is marked secure, which those browsers allow on `localhost`.
+
+Technicians sign in by phone through the mobile app. To add one:
+
+```sh
+docker compose exec postgres psql -U reco -d reco -c "insert into users (role, phone) values ('technician', '+2348031234567')"
+```
+
+Code rules: 6 digits, valid for 10 minutes from the first request, 5 tries. Asking for a new code inside those 10 minutes replaces the code but keeps the clock and the tries already used.
+
+### When something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `ERR_PNPM_UNSUPPORTED_ENGINE` from pnpm | Your Node is older than 22.18. Install a newer one and open a new terminal. |
+| `docker: command not found`, or "cannot connect to the Docker daemon" / `dockerDesktopLinuxEngine` | Docker Desktop isn't running. Open it, wait for "running", try again. |
+| `port is already allocated` on 5432 | Another Postgres is already using the port (often one installed directly on Windows). Stop it (Windows: Services, find "postgresql", Stop), or change `'5432:5432'` to `'5433:5432'` in `compose.yaml` and `5432` to `5433` in your `.env` and in `DATABASE_URL`. |
+| `ECONNREFUSED 127.0.0.1:5432` from `db:migrate` or `/readyz` | The database isn't running: `docker compose up -d --wait`. |
+| API exits with `AUTH_SECRET must be set` | There's no `.env` in the root folder. Do step 3. |
+| `EADDRINUSE` on 3000 or 3001 | That app is already running in another terminal, or something else holds the port. Close the other one. |
+| `relation "users" does not exist` | Run `pnpm db:migrate`. |
+| The login page says the code didn't work | Copy the newest `[dev otp]` line; each new request replaces the previous code. After 5 wrong tries, wait 10 minutes. |
+| You want a clean slate | `docker compose down -v`, then `docker compose up -d --wait` and `pnpm db:migrate`. |
+
+## Running each app locally
+
+| App | Command | Then |
+| --- | --- | --- |
+| API | `pnpm --filter @reco/api start` | Serves http://localhost:3000 (`/healthz`, `/readyz`, `/openapi.json`, `/auth/*`). Reads `.env`. |
+| Business dashboard and ops console | `pnpm --filter @reco/web dev` | Open http://localhost:3001 (dashboard), http://localhost:3001/login and http://localhost:3001/ops. `/api/*` is forwarded to the API. |
+| Technician app | `pnpm --filter @reco/mobile start` | Scan the QR code with Expo Go, or press `a` (Android) / `i` (iOS). On a real phone set `EXPO_PUBLIC_API_URL` to your computer's LAN address. |
+| Worker | `pnpm --filter @reco/worker start` | Prints one JSON log line and exits (placeholder). |
+| Domain examples | `cd packages/domain && node examples/itel.ts` | Runs the engine on the Itel solar job. |
+
+## Working on the database
 
 - **Changing the schema:** edit `packages/db/src/schema`, run `pnpm db:generate`, commit the new SQL file in `packages/db/migrations`. For SQL Drizzle can't express, `pnpm --filter @reco/db exec drizzle-kit generate --custom --name=<what>` makes an empty migration to fill in.
 - **Forward-only:** never edit, delete or reorder a migration that has been merged; `db:migrate` refuses to run if you do. Fix mistakes with a new migration. All pending migrations apply in one transaction, so a failure leaves the database as it was.
@@ -53,26 +163,3 @@ DATABASE_URL=postgres://reco:reco_local_only@localhost:5432/reco pnpm test:integ
 ## Continuous integration
 
 Every PR and every push to `main` runs four GitHub Actions jobs (`.github/workflows/ci.yml`): **Lint**, **Typecheck**, **Unit tests** and **Integration tests** (against a throwaway Postgres 16 + PostGIS). CI uses the Node floor from `engines` (22.18.0) and the pnpm version from `packageManager`. `main` is protected: a PR can merge only when all four are green.
-
-## Running each app locally
-
-| App | Command | Then |
-| --- | --- | --- |
-| Business dashboard and ops console | `pnpm --filter @reco/web dev` | Open http://localhost:3001 (dashboard), http://localhost:3001/login and http://localhost:3001/ops. `/api/*` is forwarded to the API. |
-| Technician app | `pnpm --filter @reco/mobile start` | Scan the QR code with Expo Go, or press `a` (Android) / `i` (iOS). On a real phone set `EXPO_PUBLIC_API_URL` to your computer's LAN address. |
-| API | `pnpm --filter @reco/api start` | Serves http://localhost:3000 (`/healthz`, `/readyz`, `/openapi.json`, `/auth/*`). Reads `.env`. |
-| Worker | `pnpm --filter @reco/worker start` | Prints one JSON log line and exits (placeholder). |
-| Domain examples | `cd packages/domain && node examples/itel.ts` | Runs the engine on the Itel solar job. |
-
-## Signing in locally
-
-There is no sign-up yet, so add yourself as a user, then ask for a code. In development the code is
-printed in the API's terminal as `[dev otp] ...` instead of being emailed or texted.
-
-```sh
-psql "$DATABASE_URL" -c "insert into users (role, email) values ('business', 'you@example.com')"
-psql "$DATABASE_URL" -c "insert into users (role, phone) values ('technician', '+2348031234567')"
-```
-
-Rules: codes are 6 digits, last 10 minutes from the first request, and allow 5 tries. Asking for a
-new code inside those 10 minutes replaces the code but keeps the clock and the tries used.
