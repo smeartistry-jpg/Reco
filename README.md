@@ -7,6 +7,7 @@ Reco is a B2B technician marketplace: businesses post Jobs, the engine recommend
 | Path | What it is |
 | --- | --- |
 | `packages/domain` (`@reco/domain`) | Pure domain core: state machines, the `Marketplace` workflow, recommendation engine, feedback loop and simulator. No runtime dependencies, imports nothing outside itself. See [its README](packages/domain/README.md). |
+| `packages/db` (`@reco/db`) | Postgres access: Drizzle schema, SQL migrations (`packages/db/migrations`), the connection pool, the money lint and the integration-test harness. |
 | `apps/api` | HTTP API (placeholder; Fastify arrives in RECO-M0-04). |
 | `apps/worker` | Background worker (placeholder; pg-boss and the outbox arrive in RECO-M0-08). |
 | `apps/web` | Next.js business dashboard (`/`) and ops console (`/ops`). |
@@ -33,12 +34,21 @@ pnpm lint        # keeps packages/domain pure and bans .only/.skip/.todo in test
 pnpm test:integration   # needs DATABASE_URL pointing at Postgres 16 + PostGIS
 ```
 
-For integration tests locally (RECO-M0-03 replaces this with docker compose):
+## Database
+
+Local Postgres 16 + PostGIS runs in Docker (the same image CI uses):
 
 ```sh
-docker run -d --name reco-pg -p 5432:5432 -e POSTGRES_USER=reco -e POSTGRES_PASSWORD=reco_ci_only -e POSTGRES_DB=reco_test postgis/postgis:16-3.7
-DATABASE_URL=postgres://reco:reco_ci_only@localhost:5432/reco_test pnpm test:integration
+docker compose up -d          # start Postgres (data survives restarts; `docker compose down -v` wipes it)
+cp .env.example .env          # DATABASE_URL and pool settings for local work
+pnpm db:migrate               # apply every pending migration
+DATABASE_URL=postgres://reco:reco_local_only@localhost:5432/reco pnpm test:integration
 ```
+
+- **Changing the schema:** edit `packages/db/src/schema`, run `pnpm db:generate`, commit the new SQL file in `packages/db/migrations`. For SQL Drizzle can't express, `pnpm --filter @reco/db exec drizzle-kit generate --custom --name=<what>` makes an empty migration to fill in.
+- **Forward-only:** never edit, delete or reorder a migration that has been merged; `db:migrate` refuses to run if you do. Fix mistakes with a new migration. All pending migrations apply in one transaction, so a failure leaves the database as it was.
+- **Money:** declare money with `moneyColumns('amount')` (`amount_minor bigint` + `amount_currency char(3)`). `pnpm lint` fails on money stored as a float, decimal or `money` type.
+- **Integration tests** call `createTestDatabase()` from `@reco/db/testing`: each gets its own freshly migrated database (copied from a template, so it's fast) and deletes it with `drop()`. Tests never share rows and can run in parallel.
 
 ## Continuous integration
 

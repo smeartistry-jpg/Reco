@@ -1,0 +1,28 @@
+{
+  "name": "@reco/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "migrate": "node --env-file-if-exists=../../.env src/migrate-cli.ts",
+    "generate": "drizzle-kit generate",
+    "lint:schema": "node src/money-lint-cli.ts",
+    "test": "node --test test/*.test.ts",
+    "test:integration": "node --test test/integration/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "0.31.11",
+    "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "pg": "^8.23.1"
+  }
+}
