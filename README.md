@@ -58,8 +58,21 @@ Every PR and every push to `main` runs four GitHub Actions jobs (`.github/workfl
 
 | App | Command | Then |
 | --- | --- | --- |
-| Business dashboard and ops console | `pnpm --filter @reco/web dev` | Open http://localhost:3000 (dashboard) and http://localhost:3000/ops (ops console). |
-| Technician app | `pnpm --filter @reco/mobile start` | Scan the QR code with Expo Go, or press `a` (Android) / `i` (iOS). |
-| API | `pnpm --filter @reco/api start` | Prints one JSON log line and exits (placeholder). |
+| Business dashboard and ops console | `pnpm --filter @reco/web dev` | Open http://localhost:3001 (dashboard), http://localhost:3001/login and http://localhost:3001/ops. `/api/*` is forwarded to the API. |
+| Technician app | `pnpm --filter @reco/mobile start` | Scan the QR code with Expo Go, or press `a` (Android) / `i` (iOS). On a real phone set `EXPO_PUBLIC_API_URL` to your computer's LAN address. |
+| API | `pnpm --filter @reco/api start` | Serves http://localhost:3000 (`/healthz`, `/readyz`, `/openapi.json`, `/auth/*`). Reads `.env`. |
 | Worker | `pnpm --filter @reco/worker start` | Prints one JSON log line and exits (placeholder). |
 | Domain examples | `cd packages/domain && node examples/itel.ts` | Runs the engine on the Itel solar job. |
+
+## Signing in locally
+
+There is no sign-up yet, so add yourself as a user, then ask for a code. In development the code is
+printed in the API's terminal as `[dev otp] ...` instead of being emailed or texted.
+
+```sh
+psql "$DATABASE_URL" -c "insert into users (role, email) values ('business', 'you@example.com')"
+psql "$DATABASE_URL" -c "insert into users (role, phone) values ('technician', '+2348031234567')"
+```
+
+Rules: codes are 6 digits, last 10 minutes from the first request, and allow 5 tries. Asking for a
+new code inside those 10 minutes replaces the code but keeps the clock and the tries used.
