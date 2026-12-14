@@ -129,6 +129,21 @@ docker compose exec postgres psql -U reco -d reco -c "insert into users (role, p
 
 Code rules: 6 digits, valid for 10 minutes from the first request, 5 tries. Asking for a new code inside those 10 minutes replaces the code but keeps the clock and the tries already used.
 
+### 10. See ownership checks
+
+A business user only ever sees their own business. Create two businesses with easy-to-type IDs and make yourself the owner of the first:
+
+```sh
+docker compose exec postgres psql -U reco -d reco -c "insert into businesses (id, name) values ('11111111-1111-4111-8111-111111111111', 'My Solar Co'), ('22222222-2222-4222-8222-222222222222', 'Someone Else Ltd'); insert into business_members (business_id, user_id, role) select '11111111-1111-4111-8111-111111111111', id, 'owner' from users where email = 'you@example.com'"
+```
+
+While signed in (step 9):
+
+- http://localhost:3001/api/businesses/11111111-1111-4111-8111-111111111111 shows `My Solar Co` and `"yourRole":"owner"`.
+- http://localhost:3001/api/businesses/22222222-2222-4222-8222-222222222222 says `Not Found`, exactly like an ID that doesn't exist, so nobody can discover other businesses by guessing IDs.
+
+Who may do what is one table in `packages/domain/src/access.ts`.
+
 ### When something goes wrong
 
 | What you see | What to do |

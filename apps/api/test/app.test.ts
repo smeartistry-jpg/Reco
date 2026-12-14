@@ -154,6 +154,27 @@ test('a route without an authorization policy stops the API at startup', async (
   }, /no authorization policy/);
 });
 
+test('a route naming an unknown action, or an action without a resource loader, stops the API at startup', async () => {
+  const unknown = (await appWithLogs()).app;
+  await assert.rejects(async () => {
+    unknown.get('/typo', { config: { auth: { action: 'job.raed', resource: async () => null } as never } }, async () => ({}));
+    await unknown.ready();
+  }, /unknown action "job.raed"/);
+  const noLoader = (await appWithLogs()).app;
+  await assert.rejects(async () => {
+    noLoader.get('/no-loader', { config: { auth: { action: 'job.read' } as never } }, async () => ({}));
+    await noLoader.ready();
+  }, /no resource loader/);
+});
+
+test('an ownership-checked route without a database stops the API at startup', async () => {
+  const { app } = await appWithLogs();
+  await assert.rejects(async () => {
+    app.get('/jobs/:id', { config: { auth: { action: 'job.read', resource: async () => null } } }, async () => ({}));
+    await app.ready();
+  }, /needs the database/);
+});
+
 test('OpenAPI is generated from the route schemas', async () => {
   const { app } = await appWithLogs();
   const spec = (await app.inject('/openapi.json')).json();
