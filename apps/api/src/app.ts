@@ -7,9 +7,10 @@ import cookie from '@fastify/cookie';
 import { registerAuth, type AuthOptions } from './auth/routes.ts';
 import { loggerOptions, requestIdFrom, type LogStream } from './logging.ts';
 import { errorHandler, problemSchema, sendProblem, plainProblem } from './problems.ts';
+import { assertValidPolicy, checkAccess, type AuthPolicy } from './access/policy.ts';
+import { registerBusinessRoutes } from './access/businesses.ts';
 
-/** Who may call a route. Role and ownership policies arrive with RECO-M0-06. */
-export type AuthPolicy = 'public' | 'authenticated';
+export type { AuthPolicy } from './access/policy.ts';
 
 declare module 'fastify' {
   interface FastifyContextConfig {
@@ -51,11 +52,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.decorateRequest('userId', null);
   app.decorateRequest('sessionId', null);
   app.decorateRequest('userRole', null);
+  app.decorateRequest('actor', null);
+  app.decorateRequest('resource', null);
 
-  // AGENTS.md: a route without an authorization policy fails at startup.
+  // AGENTS.md: a route without an authorization policy (or with one we don't understand) fails at startup.
   app.addHook('onRoute', (route) => {
-    if (!route.config?.auth) {
-      throw new Error(`Route ${route.method} ${route.url} has no authorization policy (config.auth).`);
+    const where = `${route.method} ${route.url}`;
+    assertValidPolicy(route.config?.auth, where);
+    if (typeof route.config.auth === 'object' && !opts.auth) {
+      throw new Error(`Route ${where} checks ownership, which needs the database (auth options).`);
     }
   });
 
@@ -77,10 +82,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   // Runs after the authentication hook (auth/routes.ts) has had its chance to set userId.
+  // Resource policies then load the caller's memberships and the target row (access/policy.ts).
   app.addHook('preHandler', async (request, reply) => {
-    if (request.routeOptions.config.auth === 'authenticated' && !request.userId) {
-      return sendProblem(request, reply, plainProblem(401, 'Sign in first.'));
+    const policy = request.routeOptions.config.auth;
+    if (policy === 'public' || request.is404) return; // unmatched URLs go to the 404 handler
+    if (policy === 'authenticated') {
+      if (!request.userId) return sendProblem(request, reply, plainProblem(401, 'Sign in first.'));
+      return;
     }
+    // Deny by default: an unrecognised policy can't get here (onRoute), but if it did, refuse.
+    if (typeof policy !== 'object' || !opts.auth) return sendProblem(request, reply, plainProblem(403));
+    return checkAccess(request, reply, policy, opts.auth.pool);
   });
 
   app.setErrorHandler(errorHandler);
@@ -91,7 +103,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   await app.register(cookie);
-  if (opts.auth) await registerAuth(app, opts.auth);
+  if (opts.auth) {
+    await registerAuth(app, opts.auth);
+    registerBusinessRoutes(app);
+  }
 
   app.get('/openapi.json', { config: { auth: 'public' }, schema: { hide: true } }, async () => app.swagger());
 
