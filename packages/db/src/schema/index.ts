@@ -5,3 +5,5 @@ export { moneyColumns } from './money.ts';
 export * from './auth.ts';
 // Businesses, members and technician links: RECO-M0-06.
 export * from './access.ts';
+// Idempotency-Key store for mutating requests: RECO-M0-07.
+export * from './idempotency.ts';

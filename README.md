@@ -8,7 +8,7 @@ Reco is a B2B technician marketplace: businesses post Jobs, the engine recommend
 | --- | --- |
 | `packages/domain` (`@reco/domain`) | Pure domain core: state machines, the `Marketplace` workflow, recommendation engine, feedback loop and simulator. No runtime dependencies, imports nothing outside itself. See [its README](packages/domain/README.md). |
 | `packages/db` (`@reco/db`) | Postgres access: Drizzle schema, SQL migrations (`packages/db/migrations`), the connection pool, the money lint and the integration-test harness. |
-| `apps/api` | Fastify HTTP API: health checks, OpenAPI, one-time-code login. |
+| `apps/api` | Fastify HTTP API: health checks, OpenAPI, one-time-code login, role and ownership checks, Idempotency-Key handling. |
 | `apps/worker` | Background worker (placeholder; pg-boss and the outbox arrive in RECO-M0-08). |
 | `apps/web` | Next.js business dashboard (`/`) and ops console (`/ops`). |
 | `apps/mobile` | Expo technician app. |
@@ -143,6 +143,20 @@ While signed in (step 9):
 - http://localhost:3001/api/businesses/22222222-2222-4222-8222-222222222222 says `Not Found`, exactly like an ID that doesn't exist, so nobody can discover other businesses by guessing IDs.
 
 Who may do what is one table in `packages/domain/src/access.ts`.
+
+### 11. See idempotency keys
+
+Routes that move money or book work will require an `Idempotency-Key` header: one key per user action, reused on every retry, so a double-click or a dropped connection can never charge twice. A retry with the same key gets the first answer back; the same key with a different body gets 422. No such route exists yet (payments and offers arrive in later milestones), so the tests show it working. Run `pnpm db:migrate` first if you haven't since pulling, then, with `DATABASE_URL` set as in step 6:
+
+```sh
+node --test apps/api/test/integration/idempotency.test.ts
+```
+
+Each test name says what it proves, for example that two parallel requests with one key produce one charge. To look at the table the keys live in:
+
+```sh
+docker compose exec postgres psql -U reco -d reco -c "\d idempotency_keys"
+```
 
 ### When something goes wrong
 
