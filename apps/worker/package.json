@@ -11,6 +11,8 @@
   "dependencies": {
     "@reco/db": "workspace:*",
     "@reco/domain": "workspace:*",
+    "@reco/telemetry": "workspace:*",
+    "@sentry/node": "^11.27.0",
     "pg-boss": "^12.42.0"
   },
   "devDependencies": {

@@ -63,8 +63,9 @@ test('a committed outbox message is queued once and its handler runs once, even 
   assert.deepEqual(await q('SELECT outbox_id FROM test_effects'), [{ outbox_id: id }]);
 });
 
-test('a handler that throws is retried with backoff, then dead-lettered, and its writes are rolled back', async (t) => {
+test('a handler that throws is retried with backoff, then dead-lettered (and reported once to Sentry), and its writes are rolled back', async (t) => {
   const tries: number[] = [];
+  const reported: Array<{ err: Error; context: Record<string, unknown> }> = [];
   const { q, logs, worker, publish } = await setup(
     t,
     {
@@ -74,7 +75,7 @@ test('a handler that throws is retried with backoff, then dead-lettered, and its
         throw new Error('provider unavailable');
       },
     },
-    { retryLimit: 2 },
+    { retryLimit: 2, reportError: (err, context) => void reported.push({ err, context }) },
   );
   const id = await publish('job.posted', { jobId: 'j1' });
   await waitFor('dead letter', async () => (await worker.boss.findJobs(deadLetterQueue('job.posted'))).length === 1, 30_000);
@@ -84,6 +85,9 @@ test('a handler that throws is retried with backoff, then dead-lettered, and its
   const [job] = await worker.boss.findJobs('job.posted', { id });
   assert.equal(job!.state, 'failed');
   assert.equal(logs.filter((l) => l.msg === 'job dead-lettered').length, 1);
+  assert.equal(reported.length, 1, 'retries are not reported, only the dead letter');
+  assert.equal(reported[0]!.err.message, 'provider unavailable');
+  assert.equal(reported[0]!.context.outboxId, id);
   assert.deepEqual(await q('SELECT * FROM test_effects'), []);
 });
 

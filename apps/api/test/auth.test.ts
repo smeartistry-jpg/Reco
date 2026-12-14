@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authSecretFromEnv, senderFromEnv } from '../src/auth/sender.ts';
+import { authSecretFromEnv, disabledSender, senderFromEnv } from '../src/auth/sender.ts';
 import { codeMatches, generateCode, hashCode } from '../src/auth/crypto.ts';
 import { appWithLogs } from './helpers.ts';
 
@@ -16,6 +16,16 @@ test('the console code sender is refused in production, so codes never reach pro
   assert.throws(() => senderFromEnv({ NODE_ENV: 'production' }), /not allowed in production/);
   assert.throws(() => senderFromEnv({ OTP_SENDER: 'carrier-pigeon' }), /Unknown OTP_SENDER/);
   assert.ok(senderFromEnv({}));
+});
+
+test('staging can run in production mode with OTP_SENDER=disabled, which writes neither the code nor the address', async (t) => {
+  assert.equal(senderFromEnv({ NODE_ENV: 'production', OTP_SENDER: 'disabled' }), disabledSender);
+  const written: string[] = [];
+  t.mock.method(process.stderr, 'write', (chunk: string) => written.push(chunk));
+  await disabledSender.send({ channel: 'email', address: 'ada@example.com' }, '042917');
+  t.mock.restoreAll();
+  assert.equal(written.length, 1);
+  assert.ok(!written[0].includes('042917') && !written[0].includes('ada@example.com'), written[0]);
 });
 
 test('the API will not start without a long AUTH_SECRET', () => {

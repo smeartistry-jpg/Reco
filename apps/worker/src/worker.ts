@@ -51,6 +51,8 @@ export interface WorkerOptions {
   /** How long stop() waits for running handlers before giving up on them. */
   shutdownTimeoutMs?: number;
   log?: (entry: Record<string, unknown>) => void;
+  /** Gets errors a human must look at (dead letters, queue errors); index.ts sends them to Sentry. */
+  reportError?: (err: Error, context: Record<string, unknown>) => void;
 }
 
 export interface Worker {
@@ -80,7 +82,10 @@ export async function startWorker(opts: WorkerOptions): Promise<Worker> {
   const pollingIntervalSeconds = opts.pollingIntervalSeconds ?? 1;
   const pool = createPool({ connectionString: opts.connectionString, statementTimeoutMs: 5_000, max: 2, applicationName: 'reco-worker-relay' });
   const boss = new PgBoss({ connectionString: opts.connectionString, application_name: 'reco-worker', max: 5 });
-  boss.on('error', (err) => log({ level: 'error', msg: 'queue error', error: err.message }));
+  boss.on('error', (err) => {
+    log({ level: 'error', msg: 'queue error', error: err.message });
+    opts.reportError?.(err, { msg: 'queue error' });
+  });
   await boss.start(); // installs or upgrades the pgboss schema on first run
 
   for (const [topic, handler] of Object.entries(opts.handlers)) {
@@ -95,6 +100,7 @@ export async function startWorker(opts: WorkerOptions): Promise<Worker> {
       } catch (err) {
         const deadLettered = job.retryCount >= retry.retryLimit;
         log({ level: deadLettered ? 'error' : 'warn', msg: deadLettered ? 'job dead-lettered' : 'job failed, will retry', ...fields, error: (err as Error).message });
+        if (deadLettered) opts.reportError?.(err as Error, { msg: 'job dead-lettered', ...fields });
         throw err;
       }
     });
