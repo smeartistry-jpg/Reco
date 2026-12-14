@@ -9,7 +9,7 @@ Reco is a B2B technician marketplace: businesses post Jobs, the engine recommend
 | `packages/domain` (`@reco/domain`) | Pure domain core: state machines, the `Marketplace` workflow, recommendation engine, feedback loop and simulator. No runtime dependencies, imports nothing outside itself. See [its README](packages/domain/README.md). |
 | `packages/db` (`@reco/db`) | Postgres access: Drizzle schema, SQL migrations (`packages/db/migrations`), the connection pool, the money lint and the integration-test harness. |
 | `apps/api` | Fastify HTTP API: health checks, OpenAPI, one-time-code login, role and ownership checks, Idempotency-Key handling. |
-| `apps/worker` | Background worker (placeholder; pg-boss and the outbox arrive in RECO-M0-08). |
+| `apps/worker` | Background worker (pg-boss): relays the outbox to handlers, retries, dead letters, scheduled jobs. |
 | `apps/web` | Next.js business dashboard (`/`) and ops console (`/ops`). |
 | `apps/mobile` | Expo technician app. |
 
@@ -158,6 +158,22 @@ Each test name says what it proves, for example that two parallel requests with 
 docker compose exec postgres psql -U reco -d reco -c "\d idempotency_keys"
 ```
 
+### 12. Start the background worker
+
+The worker runs timed jobs and delivers outbox messages: when the API changes something (later, a job is posted or an offer is made), it writes a message to the `outbox` table in the same transaction, and the worker hands it to the right handler, retrying failures with growing waits and parking a message in a dead-letter queue after 5 failed retries. Run `pnpm db:migrate` first if you haven't since pulling, then in a new terminal:
+
+```sh
+pnpm --filter @reco/worker start
+```
+
+It prints `worker started`, then a `heartbeat` line every minute. The first start also creates pg-boss's own tables in a `pgboss` schema. Press Ctrl-C: it finishes any job it's running, prints `worker stopped` and exits (pnpm then adds a `Command failed with signal "SIGINT"` line, which is normal). No feature sends outbox messages yet, so the tests show the rest. With `DATABASE_URL` set as in step 6:
+
+```sh
+node --test apps/worker/test/integration/worker.test.ts
+```
+
+Each test name says what it proves: a message is handled once even if relayed twice, a handler that keeps failing is retried and then dead-lettered, one failing message doesn't hold up others, and Ctrl-C lets a running job finish.
+
 ### When something goes wrong
 
 | What you see | What to do |
@@ -179,7 +195,7 @@ docker compose exec postgres psql -U reco -d reco -c "\d idempotency_keys"
 | API | `pnpm --filter @reco/api start` | Serves http://localhost:3000 (`/healthz`, `/readyz`, `/openapi.json`, `/auth/*`). Reads `.env`. |
 | Business dashboard and ops console | `pnpm --filter @reco/web dev` | Open http://localhost:3001 (dashboard), http://localhost:3001/login and http://localhost:3001/ops. `/api/*` is forwarded to the API. |
 | Technician app | `pnpm --filter @reco/mobile start` | Scan the QR code with Expo Go, or press `a` (Android) / `i` (iOS). On a real phone set `EXPO_PUBLIC_API_URL` to your computer's LAN address. |
-| Worker | `pnpm --filter @reco/worker start` | Prints one JSON log line and exits (placeholder). |
+| Worker | `pnpm --filter @reco/worker start` | Relays the outbox to job handlers and runs scheduled jobs; a `heartbeat` log line every minute. Reads `.env`. Ctrl-C finishes running jobs first. |
 | Domain examples | `cd packages/domain && node examples/itel.ts` | Runs the engine on the Itel solar job. |
 
 ## Working on the database
@@ -187,6 +203,7 @@ docker compose exec postgres psql -U reco -d reco -c "\d idempotency_keys"
 - **Changing the schema:** edit `packages/db/src/schema`, run `pnpm db:generate`, commit the new SQL file in `packages/db/migrations`. For SQL Drizzle can't express, `pnpm --filter @reco/db exec drizzle-kit generate --custom --name=<what>` makes an empty migration to fill in.
 - **Forward-only:** never edit, delete or reorder a migration that has been merged; `db:migrate` refuses to run if you do. Fix mistakes with a new migration. All pending migrations apply in one transaction, so a failure leaves the database as it was.
 - **Money:** declare money with `moneyColumns('amount')` (`amount_minor bigint` + `amount_currency char(3)`). `pnpm lint` fails on money stored as a float, decimal or `money` type.
+- **Outbox:** to tell the worker about a change, call `writeOutbox(client, 'entity.event', { ids })` from `@reco/db` on the same client and inside the same transaction as the change, then add a handler for the topic in `apps/worker/src/jobs.ts`. Payloads carry IDs only, never PII. Handlers must be safe to run twice; use the message's `outboxId` as the idempotency key for outside calls.
 - **Integration tests** call `createTestDatabase()` from `@reco/db/testing`: each gets its own freshly migrated database (copied from a template, so it's fast) and deletes it with `drop()`. Tests never share rows and can run in parallel.
 
 ## Continuous integration

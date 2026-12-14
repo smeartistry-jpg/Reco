@@ -29,6 +29,13 @@
       "when": 1797270704401,
       "tag": "0003_idempotency",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797271440591,
+      "tag": "0004_outbox",
+      "breakpoints": true
     }
   ]
 }
