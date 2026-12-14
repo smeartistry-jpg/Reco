@@ -4,7 +4,7 @@
 // to find the row; who owns it always comes from the database.
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type pg from 'pg';
-import { can, isAction, type Action, type Actor, type Resource } from '@reco/domain';
+import { can, isAction, type Action, type Principal, type Resource } from '@reco/domain';
 import { plainProblem, sendProblem } from '../problems.ts';
 
 export interface ResourcePolicy<R extends Resource = Resource> {
@@ -19,7 +19,7 @@ export type AuthPolicy = 'public' | 'authenticated' | ResourcePolicy;
 declare module 'fastify' {
   interface FastifyRequest {
     /** Set by checkAccess for routes with a resource policy: the caller and the row they may act on. */
-    actor: Actor | null;
+    actor: Principal | null;
     resource: Resource | null;
   }
 }
@@ -36,7 +36,7 @@ export function assertValidPolicy(policy: unknown, where: string): asserts polic
   throw new Error(`Route ${where} has no authorization policy (config.auth).`);
 }
 
-export async function loadActor(pool: pg.Pool, userId: string, role: string): Promise<Actor> {
+export async function loadActor(pool: pg.Pool, userId: string, role: string): Promise<Principal> {
   const [members, techs] = await Promise.all([
     pool.query<{ business_id: string; role: 'owner' | 'member' }>('SELECT business_id, role FROM business_members WHERE user_id = $1', [userId]),
     pool.query<{ id: string }>('SELECT id FROM technicians WHERE user_id = $1', [userId]),

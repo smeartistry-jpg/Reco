@@ -21,8 +21,8 @@ export type Action = (typeof ACTIONS)[number];
 
 export type MemberRole = 'owner' | 'member';
 
-/** The caller, as loaded from the database for this request. */
-export type Actor =
+/** The caller, as loaded from the database for this request. ("Actor" is taken by machine.ts.) */
+export type Principal =
   | {
       kind: 'user';
       userId: string;
@@ -83,7 +83,7 @@ export function isAction(value: unknown): value is Action {
 }
 
 /** The role this actor plays towards this resource, or null when they have no link to it. */
-export function roleFor(actor: Actor, resource: Resource): EffectiveRole | null {
+export function roleFor(actor: Principal, resource: Resource): EffectiveRole | null {
   if (actor.kind === 'system') return 'system';
   if (actor.role === 'ops') return 'ops_admin';
   if (actor.role === 'business' && 'businessId' in resource) {
@@ -96,7 +96,7 @@ export function roleFor(actor: Actor, resource: Resource): EffectiveRole | null 
   return null;
 }
 
-export function can(actor: Actor, action: Action, resource: Resource): Decision {
+export function can(actor: Principal, action: Action, resource: Resource): Decision {
   if (!isAction(action) || TARGET[action] !== resource.type) return 'forbidden';
   if (actor.kind === 'user' && !['business', 'technician', 'ops'].includes(actor.role)) return 'forbidden';
   const role = roleFor(actor, resource);

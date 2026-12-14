@@ -2,14 +2,14 @@
 // when the product decision changes, and the test will show exactly which permission moved.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIONS, can, type Action, type Actor, type Decision, type Resource } from '../src/index.ts';
+import { ACTIONS, can, type Action, type Principal, type Decision, type Resource } from '../src/index.ts';
 
 const BIZ_A = 'biz-a';
 const BIZ_B = 'biz-b';
 const TECH_1 = 'tech-1';
 const TECH_2 = 'tech-2';
 
-const user = (role: string, over: Partial<Extract<Actor, { kind: 'user' }>> = {}): Actor => ({
+const user = (role: string, over: Partial<Extract<Principal, { kind: 'user' }>> = {}): Principal => ({
   kind: 'user',
   userId: `u-${role}`,
   role,
@@ -23,7 +23,7 @@ const actors = {
   business_member: user('business', { memberships: [{ businessId: BIZ_A, role: 'member' }] }),
   technician: user('technician', { technicianId: TECH_1 }),
   ops_admin: user('ops'),
-  system: { kind: 'system' } as Actor,
+  system: { kind: 'system' } as Principal,
 };
 
 /** The resource each action targets, owned by business A or technician 1. */
