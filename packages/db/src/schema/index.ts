@@ -7,3 +7,5 @@ export * from './auth.ts';
 export * from './access.ts';
 // Idempotency-Key store for mutating requests: RECO-M0-07.
 export * from './idempotency.ts';
+// Transactional outbox relayed to the worker's job queue: RECO-M0-08.
+export * from './outbox.ts';
