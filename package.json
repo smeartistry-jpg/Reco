@@ -16,11 +16,13 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@reco/telemetry": "workspace:*",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.23.1",
     "eslint": "^10.17.0",
     "pg": "^8.23.1",
     "typescript": "^5.8.3",
-    "typescript-eslint": "^8.75.0"
+    "typescript-eslint": "^8.75.0",
+    "yaml": "^2.9.1"
   }
 }

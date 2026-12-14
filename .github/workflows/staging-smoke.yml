@@ -1,0 +1,50 @@
+name: Staging smoke test
+
+# After CI passes on main, Render deploys staging (render.yaml, autoDeployTrigger: checksPass).
+# This waits for the merged commit to be live, then checks /readyz, the login page and the
+# dashboard-to-API proxy. A red run means staging did not take the new version: see Render's logs.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Staging smoke test
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Repository variables (Settings > Secrets and variables > Actions > Variables). Not secrets.
+      API_URL: ${{ vars.STAGING_API_URL }}
+      WEB_URL: ${{ vars.STAGING_WEB_URL }}
+      EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.EXPECTED_COMMIT }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0
+      - name: Check staging is set up
+        id: configured
+        run: |
+          if [[ -z "$API_URL" || -z "$WEB_URL" ]]; then
+            echo "::warning::STAGING_API_URL / STAGING_WEB_URL repository variables are not set, so there is no staging to check yet."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Uses only Node built-ins, so no dependency install is needed.
+      - if: steps.configured.outputs.ok == 'true'
+        run: node scripts/staging-smoke.ts

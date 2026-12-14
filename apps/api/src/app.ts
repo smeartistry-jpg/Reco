@@ -1,12 +1,12 @@
 // Builds the Fastify app. index.ts starts it; tests build it with a fake or real database
 // and call app.inject(), so nothing here opens a port or reads process.env.
 
-import Fastify, { LogController, type FastifyInstance } from 'fastify';
+import Fastify, { LogController, type FastifyError, type FastifyInstance } from 'fastify';
 import swagger from '@fastify/swagger';
 import cookie from '@fastify/cookie';
 import { registerAuth, type AuthOptions } from './auth/routes.ts';
 import { loggerOptions, requestIdFrom, type LogStream } from './logging.ts';
-import { errorHandler, problemSchema, sendProblem, plainProblem } from './problems.ts';
+import { errorHandler, problemSchema, sendProblem, plainProblem, toProblem } from './problems.ts';
 import { assertValidPolicy, checkAccess, type AuthPolicy } from './access/policy.ts';
 import { registerBusinessRoutes } from './access/businesses.ts';
 import { assertIdempotentRoute, registerIdempotency, type IdempotencyOptions } from './idempotency.ts';
@@ -38,7 +38,15 @@ export interface AppOptions {
   auth?: AuthOptions;
   /** Tuning for routes with config.idempotent (idempotency.ts). */
   idempotency?: IdempotencyOptions;
+  /** Gets every unexpected (500) error; index.ts sends them to Sentry. */
+  reportError?: ErrorReporter;
+  /** What /version reports, so a deploy check can tell the new code is live. */
+  version?: { commit?: string; environment?: string };
+  /** Staging only: GET /debug/error throws, to prove errors reach Sentry with their requestId. */
+  exposeTestError?: boolean;
 }
+
+export type ErrorReporter = (err: Error, context: { requestId: string; userId: string | null; route: string }) => void;
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
@@ -102,7 +110,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // After the access check, so a caller who may not act never claims a key (idempotency.ts).
   registerIdempotency(app, opts.auth?.pool, opts.idempotency);
 
-  app.setErrorHandler(errorHandler);
+  app.setErrorHandler(function (err: FastifyError, request, reply) {
+    if (opts.reportError && toProblem(err).status >= 500) {
+      opts.reportError(err, { requestId: request.id, userId: request.userId, route: request.routeOptions.url ?? 'unmatched' });
+    }
+    return errorHandler.call(this, err, request, reply);
+  });
   app.setNotFoundHandler((request, reply) => sendProblem(request, reply, plainProblem(404)));
 
   await app.register(swagger, {
@@ -128,6 +141,24 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     },
     async () => ({ status: 'ok' as const }),
   );
+
+  app.get(
+    '/version',
+    {
+      config: { auth: 'public' },
+      schema: {
+        summary: 'The git commit and environment this API is running. Used by the post-deploy smoke test.',
+        response: { 200: { type: 'object', properties: { commit: { type: 'string' }, environment: { type: 'string' } } } },
+      },
+    },
+    async () => ({ commit: opts.version?.commit ?? 'unknown', environment: opts.version?.environment ?? 'development' }),
+  );
+
+  if (opts.exposeTestError) {
+    app.get('/debug/error', { config: { auth: 'public' }, schema: { hide: true } }, async () => {
+      throw new Error('Sentry test error (RECO-M0-09): thrown on purpose by GET /debug/error');
+    });
+  }
 
   const readyTimeoutMs = opts.readyTimeoutMs ?? 2_000;
   app.get(

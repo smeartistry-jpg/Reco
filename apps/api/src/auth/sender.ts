@@ -16,9 +16,20 @@ export const consoleSender: OtpSender = {
   },
 };
 
+/**
+ * Staging until a real email/SMS provider exists: the request succeeds but no code goes anywhere,
+ * so no code can land in a log store. Logs only that a code was dropped, never who for or what.
+ */
+export const disabledSender: OtpSender = {
+  async send(to) {
+    process.stderr.write(`${JSON.stringify({ level: 'warn', msg: 'one-time code not delivered: OTP_SENDER=disabled', channel: to.channel })}\n`);
+  },
+};
+
 export function senderFromEnv(env: NodeJS.ProcessEnv = process.env): OtpSender {
   const kind = env.OTP_SENDER ?? 'console';
-  if (kind !== 'console') throw new Error(`Unknown OTP_SENDER "${kind}". Only "console" exists so far.`);
+  if (kind === 'disabled') return disabledSender;
+  if (kind !== 'console') throw new Error(`Unknown OTP_SENDER "${kind}". Use "console" (local) or "disabled".`);
   if (env.NODE_ENV === 'production') throw new Error('OTP_SENDER=console prints codes and is not allowed in production.');
   return consoleSender;
 }
