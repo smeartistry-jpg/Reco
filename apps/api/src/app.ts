@@ -9,6 +9,7 @@ import { loggerOptions, requestIdFrom, type LogStream } from './logging.ts';
 import { errorHandler, problemSchema, sendProblem, plainProblem } from './problems.ts';
 import { assertValidPolicy, checkAccess, type AuthPolicy } from './access/policy.ts';
 import { registerBusinessRoutes } from './access/businesses.ts';
+import { assertIdempotentRoute, registerIdempotency, type IdempotencyOptions } from './idempotency.ts';
 
 export type { AuthPolicy } from './access/policy.ts';
 
@@ -35,6 +36,8 @@ export interface AppOptions {
   readyTimeoutMs?: number;
   /** Login. Without it, no /auth routes exist and every caller is anonymous. */
   auth?: AuthOptions;
+  /** Tuning for routes with config.idempotent (idempotency.ts). */
+  idempotency?: IdempotencyOptions;
 }
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
@@ -62,6 +65,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (typeof route.config.auth === 'object' && !opts.auth) {
       throw new Error(`Route ${where} checks ownership, which needs the database (auth options).`);
     }
+    assertIdempotentRoute(route, Boolean(opts.auth));
   });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -94,6 +98,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (typeof policy !== 'object' || !opts.auth) return sendProblem(request, reply, plainProblem(403));
     return checkAccess(request, reply, policy, opts.auth.pool);
   });
+
+  // After the access check, so a caller who may not act never claims a key (idempotency.ts).
+  registerIdempotency(app, opts.auth?.pool, opts.idempotency);
 
   app.setErrorHandler(errorHandler);
   app.setNotFoundHandler((request, reply) => sendProblem(request, reply, plainProblem(404)));
